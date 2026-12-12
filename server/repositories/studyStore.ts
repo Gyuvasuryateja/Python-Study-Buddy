@@ -171,13 +171,13 @@ export function loadStudyStateFromDisk(): void {
       const raw = fs.readFileSync(DATA_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as EmbeddedStudyState;
       if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.notes)) {
+        const parsedQuizzes = Array.isArray(parsed.quizzes) ? parsed.quizzes : [];
         const validSubjects = new Set<string>(PYTHON_TOPICS);
-        const hasOnlyCurrentSubjects =
-          parsed.notes.length > 0 &&
-          parsed.notes.every((n) => validSubjects.has(n.subject)) &&
-          parsed.quizzes.every((q) => validSubjects.has(q.subject));
+        const hasLegacySubjects =
+          parsed.notes.some((n) => !n || !validSubjects.has(n.subject)) ||
+          parsedQuizzes.some((q) => !q || !validSubjects.has(q.subject));
 
-        if (!hasOnlyCurrentSubjects) {
+        if (hasLegacySubjects) {
           // Curriculum migrated to the 19-module DSA roadmap; keep registered user accounts and re-seed notes/quizzes cleanly
           embeddedState = {
             users: parsed.users,
@@ -188,14 +188,34 @@ export function loadStudyStateFromDisk(): void {
           return;
         }
 
-        embeddedState = {
-          ...parsed,
-          notes: parsed.notes.map((n) => ({
+        let repairedTopic = false;
+        const normalizedNotes = parsed.notes.map((n) => {
+          let curriculumTopic = n.curriculumTopic || '';
+          if (n.subject === '8. Two Pointers and Sliding Window' && curriculumTopic === 'Sliding Window') {
+            curriculumTopic = 'Opposite direction pointers';
+            repairedTopic = true;
+          }
+          return {
             ...n,
+            curriculumTopic,
+            codeExample: n.codeExample || '',
             workedExamples: Array.isArray(n.workedExamples) ? n.workedExamples : [],
             exampleQuestions: Array.isArray(n.exampleQuestions) ? n.exampleQuestions : [],
-          })),
+            keyConcepts: Array.isArray(n.keyConcepts) ? n.keyConcepts : [],
+            takeaways: Array.isArray(n.takeaways) ? n.takeaways : [],
+            flashcards: Array.isArray(n.flashcards) ? n.flashcards : [],
+            tutorThread: Array.isArray(n.tutorThread) ? n.tutorThread : [],
+          };
+        });
+
+        embeddedState = {
+          users: parsed.users,
+          notes: normalizedNotes,
+          quizzes: parsedQuizzes,
         };
+        if (repairedTopic || !Array.isArray(parsed.quizzes)) {
+          persistEmbeddedState();
+        }
       }
     }
   } catch (err) {
@@ -231,6 +251,133 @@ function toPublicUser(user: {
     email: user.email,
     role: user.role,
     createdAt: typeof user.createdAt === 'string' ? user.createdAt : user.createdAt.toISOString(),
+  };
+}
+
+function mapMongoNoteDoc(doc: {
+  _id: unknown;
+  title: string;
+  subject: PythonTopic;
+  curriculumTopic?: string;
+  rawContent: string;
+  summary: string;
+  codeExample?: string;
+  workedExamples?: Array<{ title: string; code: string; output?: string; explanation: string }>;
+  exampleQuestions?: Array<{ question: string; code?: string; answer: string; explanation: string }>;
+  keyConcepts?: Array<{ term: string; definition: string; example?: string; codeSnippet?: string }>;
+  takeaways?: string[];
+  flashcards?: Array<{ _id: unknown; front: string; back: string; mastered?: boolean }>;
+  tutorThread?: Array<{ _id: unknown; question: string; answer: string; createdAt: Date | string }>;
+  bookmarked?: boolean;
+  aiGenerated?: boolean;
+  authorId?: unknown;
+  authorName?: string;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+}): StudyNoteRecord {
+  return {
+    id: String(doc._id),
+    title: doc.title,
+    subject: doc.subject,
+    curriculumTopic: doc.curriculumTopic || '',
+    rawContent: doc.rawContent,
+    summary: doc.summary,
+    codeExample: doc.codeExample || '',
+    workedExamples: (doc.workedExamples || []).map((ex) => ({
+      title: ex.title,
+      code: ex.code,
+      output: ex.output || '',
+      explanation: ex.explanation,
+    })),
+    exampleQuestions: (doc.exampleQuestions || []).map((eq) => ({
+      question: eq.question,
+      code: eq.code || '',
+      answer: eq.answer,
+      explanation: eq.explanation,
+    })),
+    keyConcepts: (doc.keyConcepts || []).map((c) => ({
+      term: c.term,
+      definition: c.definition,
+      example: c.example || '',
+      codeSnippet: c.codeSnippet || '',
+    })),
+    takeaways: [...(doc.takeaways || [])],
+    flashcards: (doc.flashcards || []).map((f) => ({
+      id: String(f._id),
+      front: f.front,
+      back: f.back,
+      mastered: Boolean(f.mastered),
+    })),
+    tutorThread: (doc.tutorThread || []).map((t) => ({
+      id: String(t._id),
+      question: t.question,
+      answer: t.answer,
+      createdAt: typeof t.createdAt === 'string' ? t.createdAt : new Date(t.createdAt).toISOString(),
+    })),
+    bookmarked: Boolean(doc.bookmarked),
+    aiGenerated: Boolean(doc.aiGenerated),
+    authorId: doc.authorId ? String(doc.authorId) : null,
+    authorName: doc.authorName || 'Python Curriculum',
+    createdAt: typeof doc.createdAt === 'string' ? doc.createdAt : doc.createdAt.toISOString(),
+    updatedAt: typeof doc.updatedAt === 'string' ? doc.updatedAt : doc.updatedAt.toISOString(),
+  };
+}
+
+function mapMongoQuizDoc(doc: {
+  _id: unknown;
+  quizType?: string;
+  noteId?: unknown;
+  noteTitle: string;
+  subject: PythonTopic;
+  difficulty: QuizDifficulty;
+  questions?: Array<{
+    _id: unknown;
+    prompt: string;
+    codeSnippet?: string;
+    options: string[];
+    correctIndex: number;
+    explanation: string;
+  }>;
+  attempts?: Array<{
+    _id: unknown;
+    score: number;
+    total: number;
+    percentage: number;
+    answers: number[];
+    learnerName: string;
+    createdAt: Date | string;
+  }>;
+  authorId?: unknown;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+}): QuizRecord {
+  return {
+    id: String(doc._id),
+    quizType: (doc.quizType as QuizType) || 'topic',
+    noteId: doc.noteId ? String(doc.noteId) : null,
+    noteTitle: doc.noteTitle,
+    subject: doc.subject,
+    difficulty: doc.difficulty,
+    questions: (doc.questions || []).map((q) => ({
+      id: String(q._id),
+      prompt: q.prompt,
+      codeSnippet: q.codeSnippet || '',
+      options: [...q.options],
+      correctIndex: q.correctIndex,
+      explanation: q.explanation,
+    })),
+    attempts: (doc.attempts || []).map((a) => ({
+      id: String(a._id),
+      score: a.score,
+      total: a.total,
+      percentage: a.percentage,
+      answers: [...a.answers],
+      learnerName: a.learnerName,
+      completedAt: typeof a.createdAt === 'string' ? a.createdAt : new Date(a.createdAt).toISOString(),
+    })),
+    authorId: doc.authorId ? String(doc.authorId) : null,
+    createdAt: typeof doc.createdAt === 'string' ? doc.createdAt : doc.createdAt.toISOString(),
+    updatedAt: typeof doc.updatedAt === 'string' ? doc.updatedAt : doc.updatedAt.toISOString(),
   };
 }
 
@@ -357,52 +504,7 @@ export const studyStore = {
 
       const docs = await StudyNoteModel.find(query).sort({ updatedAt: -1 }).lean();
 
-      return docs.map((doc) => ({
-        id: String(doc._id),
-        title: doc.title,
-        subject: doc.subject,
-        curriculumTopic: doc.curriculumTopic || '',
-        rawContent: doc.rawContent,
-        summary: doc.summary,
-        codeExample: doc.codeExample || '',
-        workedExamples: (doc.workedExamples || []).map((ex) => ({
-          title: ex.title,
-          code: ex.code,
-          output: ex.output || '',
-          explanation: ex.explanation,
-        })),
-        exampleQuestions: (doc.exampleQuestions || []).map((eq) => ({
-          question: eq.question,
-          code: eq.code || '',
-          answer: eq.answer,
-          explanation: eq.explanation,
-        })),
-        keyConcepts: (doc.keyConcepts || []).map((c) => ({
-          term: c.term,
-          definition: c.definition,
-          example: c.example || '',
-          codeSnippet: c.codeSnippet || '',
-        })),
-        takeaways: [...(doc.takeaways || [])],
-        flashcards: (doc.flashcards || []).map((f) => ({
-          id: String(f._id),
-          front: f.front,
-          back: f.back,
-          mastered: Boolean(f.mastered),
-        })),
-        tutorThread: (doc.tutorThread || []).map((t) => ({
-          id: String(t._id),
-          question: t.question,
-          answer: t.answer,
-          createdAt: new Date(t.createdAt).toISOString(),
-        })),
-        bookmarked: Boolean(doc.bookmarked),
-        aiGenerated: Boolean(doc.aiGenerated),
-        authorId: doc.authorId ? String(doc.authorId) : null,
-        authorName: doc.authorName || 'Python Curriculum',
-        createdAt: doc.createdAt.toISOString(),
-        updatedAt: doc.updatedAt.toISOString(),
-      }));
+      return docs.map((doc) => mapMongoNoteDoc(doc));
     }
 
     let items = [...embeddedState.notes];
@@ -429,8 +531,11 @@ export const studyStore = {
 
   async findNoteById(id: string): Promise<StudyNoteRecord | null> {
     if (!mongoose.Types.ObjectId.isValid(id)) return null;
-    const all = await this.listNotes();
-    return all.find((n) => n.id === id) || null;
+    if (getStorageMode() === 'mongodb') {
+      const doc = await StudyNoteModel.findById(id).lean();
+      return doc ? mapMongoNoteDoc(doc) : null;
+    }
+    return embeddedState.notes.find((n) => n.id === id) || null;
   },
 
   async createNote(input: {
@@ -628,34 +733,7 @@ export const studyStore = {
       }
 
       const docs = await QuizModel.find(query).sort({ createdAt: -1 }).lean();
-      return docs.map((doc) => ({
-        id: String(doc._id),
-        quizType: (doc.quizType as QuizType) || 'topic',
-        noteId: doc.noteId ? String(doc.noteId) : null,
-        noteTitle: doc.noteTitle,
-        subject: doc.subject,
-        difficulty: doc.difficulty,
-        questions: (doc.questions || []).map((q) => ({
-          id: String(q._id),
-          prompt: q.prompt,
-          codeSnippet: q.codeSnippet || '',
-          options: [...q.options],
-          correctIndex: q.correctIndex,
-          explanation: q.explanation,
-        })),
-        attempts: (doc.attempts || []).map((a) => ({
-          id: String(a._id),
-          score: a.score,
-          total: a.total,
-          percentage: a.percentage,
-          answers: [...a.answers],
-          learnerName: a.learnerName,
-          completedAt: new Date(a.createdAt).toISOString(),
-        })),
-        authorId: doc.authorId ? String(doc.authorId) : null,
-        createdAt: doc.createdAt.toISOString(),
-        updatedAt: doc.updatedAt.toISOString(),
-      }));
+      return docs.map((doc) => mapMongoQuizDoc(doc));
     }
 
     let items = [...embeddedState.quizzes];
@@ -670,8 +748,11 @@ export const studyStore = {
 
   async findQuizById(id: string): Promise<QuizRecord | null> {
     if (!mongoose.Types.ObjectId.isValid(id)) return null;
-    const all = await this.listQuizzes();
-    return all.find((q) => q.id === id) || null;
+    if (getStorageMode() === 'mongodb') {
+      const doc = await QuizModel.findById(id).lean();
+      return doc ? mapMongoQuizDoc(doc) : null;
+    }
+    return embeddedState.quizzes.find((q) => q.id === id) || null;
   },
 
   async createQuiz(input: {

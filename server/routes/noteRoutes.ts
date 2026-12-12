@@ -115,7 +115,7 @@ noteRoutes.post(
       const created = await studyStore.createNote({
         title: titleHint && titleHint.length >= 3 ? titleHint : generated.title,
         subject,
-        curriculumTopic: curriculumTopic || titleHint || '',
+        curriculumTopic: curriculumTopic || '',
         rawContent,
         summary: generated.summary,
         codeExample: generated.codeExample,

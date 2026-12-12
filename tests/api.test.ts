@@ -3,6 +3,7 @@ import http from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { createExpressApp } from '../server/app.ts';
 import { connectDatabase } from '../server/config/db.ts';
+import { CURRICULUM_TOPICS_BY_MODULE } from '../server/data/pythonCurriculumTopics.ts';
 import { PYTHON_TOPICS } from '../server/models/StudyNote.ts';
 import { setStudyMemoryOnlyStore } from '../server/repositories/studyStore.ts';
 import { seedStudyWorkspace } from '../server/seed/seedStudyData.ts';
@@ -104,6 +105,12 @@ describe('Python Study Buddy Express API & Data Store Integration Tests', () => 
     for (const note of notes) {
       assert.ok((PYTHON_TOPICS as readonly string[]).includes(note.subject));
       assert.ok(note.curriculumTopic.length > 0);
+      assert.ok(
+        CURRICULUM_TOPICS_BY_MODULE[note.subject as keyof typeof CURRICULUM_TOPICS_BY_MODULE].includes(
+          note.curriculumTopic
+        ),
+        `Seeded note ${note.subject} has non-curriculum topic "${note.curriculumTopic}"`
+      );
       assert.ok(note.summary.split('\n\n').length >= 2, `Note ${note.id} should have multi-paragraph summary`);
       assert.ok(note.codeExample.length > 0);
       assert.ok(
@@ -248,6 +255,7 @@ describe('Python Study Buddy Express API & Data Store Integration Tests', () => 
       },
     });
     assert.equal(shortBody.status, 400);
+    assert.notEqual((shortBody.data.error as { message: string }).message, 'Invalid request payload.');
 
     const operatorInjection = await requestJson('/notes', {
       method: 'POST',

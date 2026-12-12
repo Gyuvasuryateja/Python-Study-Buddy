@@ -99,8 +99,28 @@ export function GenerateNoteModal({
       setManualSummary('');
       setManualCode('');
       setErrorMsg(null);
+    } else {
+      setMode('ai');
+      setSubject('1. Programming Fundamentals');
+      setCurriculumTopic('');
+      setTitleHint('');
+      setRawContent('');
+      setManualSummary('');
+      setManualCode('');
+      setErrorMsg(null);
     }
   }, [open, prefill]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, submitting, onClose]);
 
   if (!open) return null;
 

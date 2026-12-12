@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from './api/client';
+import { ApiError, api } from './api/client';
 import { AuthModal } from './components/AuthModal';
 import { CurriculumView, type ModuleAssessmentRequest } from './components/CurriculumView';
 import { FlashcardsView } from './components/FlashcardsView';
@@ -101,6 +101,23 @@ export default function App() {
     ? summary.totals.totalFlashcards
     : notes.reduce((acc, n) => acc + n.flashcards.length, 0);
 
+  const handleSessionMutation = useCallback(
+    async <T,>(fn: () => Promise<T>): Promise<T> => {
+      try {
+        return await fn();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          setAuthToken(null);
+          setCurrentUser(null);
+          setAuthModalOpen(true);
+          showNotice('Your session expired. Please sign in again.');
+        }
+        throw err;
+      }
+    },
+    [showNotice]
+  );
+
   const handleOpenGenerateNotes = (prefill?: NoteModalPrefill) => {
     const nextPrefill = prefill || null;
     if (!authToken || !currentUser) {
@@ -120,9 +137,12 @@ export default function App() {
   }) => {
     if (!authToken) {
       setAuthModalOpen(true);
-      return;
+      throw new Error('Please sign in to generate notes.');
     }
-    const res = await api.generateSmartNote(input, authToken);
+    const res = await handleSessionMutation(() => api.generateSmartNote(input, authToken));
+    setSearch('');
+    setSubjectFilter('All');
+    setBookmarkedOnly(false);
     setSelectedNoteId(res.note.id);
     if (res.quiz) {
       setSelectedQuizId(res.quiz.id);
@@ -146,9 +166,12 @@ export default function App() {
   }) => {
     if (!authToken) {
       setAuthModalOpen(true);
-      return;
+      throw new Error('Please sign in to save notes.');
     }
-    const res = await api.createManualNote(input, authToken);
+    const res = await handleSessionMutation(() => api.createManualNote(input, authToken));
+    setSearch('');
+    setSubjectFilter('All');
+    setBookmarkedOnly(false);
     setSelectedNoteId(res.note.id);
     setActiveView('notes');
     await loadWorkspaceData();
@@ -167,9 +190,9 @@ export default function App() {
   ) => {
     if (!authToken) {
       setAuthModalOpen(true);
-      return;
+      throw new Error('Please sign in to edit notes.');
     }
-    await api.updateNote(noteId, patch, authToken);
+    await handleSessionMutation(() => api.updateNote(noteId, patch, authToken));
     await loadWorkspaceData();
     showNotice('Note updated');
   };
@@ -179,7 +202,9 @@ export default function App() {
       setAuthModalOpen(true);
       return;
     }
-    await api.updateNote(note.id, { bookmarked: !note.bookmarked }, authToken);
+    await handleSessionMutation(() =>
+      api.updateNote(note.id, { bookmarked: !note.bookmarked }, authToken)
+    );
     await loadWorkspaceData();
   };
 
@@ -192,16 +217,18 @@ export default function App() {
       setAuthModalOpen(true);
       return;
     }
-    await api.updateNote(noteId, { flashcardMastered: { flashcardId, mastered } }, authToken);
+    await handleSessionMutation(() =>
+      api.updateNote(noteId, { flashcardMastered: { flashcardId, mastered } }, authToken)
+    );
     await loadWorkspaceData();
   };
 
   const handleAskTutor = async (noteId: string, question: string) => {
     if (!authToken) {
       setAuthModalOpen(true);
-      return;
+      throw new Error('Please sign in to ask the Python AI tutor.');
     }
-    await api.askNoteTutor(noteId, question, authToken);
+    await handleSessionMutation(() => api.askNoteTutor(noteId, question, authToken));
     await loadWorkspaceData();
   };
 
@@ -213,9 +240,11 @@ export default function App() {
   ) => {
     if (!authToken) {
       setAuthModalOpen(true);
-      return;
+      throw new Error('Please sign in to generate a quiz.');
     }
-    const res = await api.generateQuiz({ noteId, difficulty, questionCount }, authToken);
+    const res = await handleSessionMutation(() =>
+      api.generateQuiz({ noteId, difficulty, questionCount }, authToken)
+    );
     setSelectedQuizId(res.quiz.id);
     if (!options?.stayInNotes) {
       setActiveView('quizzes');
@@ -234,7 +263,7 @@ export default function App() {
       setAuthModalOpen(true);
       return;
     }
-    const res = await api.generateModuleAssessment(req, token);
+    const res = await handleSessionMutation(() => api.generateModuleAssessment(req, token));
     setSelectedQuizId(res.quiz.id);
     setActiveView('quizzes');
     await loadWorkspaceData();
@@ -250,14 +279,18 @@ export default function App() {
       setAuthModalOpen(true);
       throw new Error('Please sign in to save quiz attempts.');
     }
-    const res = await api.submitQuizAttempt(quizId, answers, authToken);
+    const res = await handleSessionMutation(() =>
+      api.submitQuizAttempt(quizId, answers, authToken)
+    );
     await loadWorkspaceData();
     showNotice(`Scored ${res.attempt.score}/${res.attempt.total} (${res.attempt.percentage}%)`);
     return res;
   };
 
   const handleSubmitDailyConcept = async (selectedIndex: number, date?: string) => {
-    const res = await api.submitConceptOfTheDay({ date, selectedIndex }, authToken);
+    const res = await handleSessionMutation(() =>
+      api.submitConceptOfTheDay({ date, selectedIndex }, authToken)
+    );
     setDailyConcept(res.dailyConcept);
     showNotice(
       res.dailyConcept.isCorrect
@@ -272,7 +305,7 @@ export default function App() {
       setAuthModalOpen(true);
       return;
     }
-    const res = await api.deleteNote(noteId, authToken);
+    const res = await handleSessionMutation(() => api.deleteNote(noteId, authToken));
     if (selectedNoteId === noteId) {
       setSelectedNoteId(null);
     }
@@ -285,7 +318,7 @@ export default function App() {
       setAuthModalOpen(true);
       return;
     }
-    await api.deleteQuiz(quizId, authToken);
+    await handleSessionMutation(() => api.deleteQuiz(quizId, authToken));
     if (selectedQuizId === quizId) {
       setSelectedQuizId(null);
     }

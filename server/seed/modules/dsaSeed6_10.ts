@@ -402,7 +402,7 @@ print("LongestSeq:", longest_consecutive([100, 4, 200, 1, 3, 2]))`,
   {
     title: 'Opposite, Same-Direction, Fast/Slow Pointers & Sliding Windows',
     subject: '8. Two Pointers and Sliding Window',
-    curriculumTopic: 'Sliding Window',
+    curriculumTopic: 'Opposite direction pointers',
     rawContent:
       'Two Pointers (opposite direction, same direction, fast/slow pointers, Pair Sum, Three Sum, Container With Most Water, Remove Duplicates from Sorted Array) and Sliding Window (fixed-size window, variable-size window, Maximum Sum Subarray, Maximum Average Subarray, Longest Substring Without Repeating Characters, Minimum Window Substring, Permutation in String).',
     summary: `Two Pointers and Sliding Window replace O(n²) brute-force nested pair/subarray scans with clean single-pass O(n) pointer sweeps whenever indices or window aggregates move monotonically.

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   Check,
@@ -90,6 +90,8 @@ export function QuizzesView({
   const [submitting, setSubmitting] = useState(false);
   const [latestResult, setLatestResult] = useState<QuizAttemptRecord | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [quizActionError, setQuizActionError] = useState<string | null>(null);
 
   // Concept of the Day session state
   const [dailySelectedIdx, setDailySelectedIdx] = useState<number | null>(null);
@@ -108,10 +110,38 @@ export function QuizzesView({
     return quizzes.filter((q) => q.subject === libraryModuleFilter);
   }, [quizzes, libraryModuleFilter]);
 
+  const prevSelectedQuizIdRef = useRef<string | null>(selectedQuizId);
+  useEffect(() => {
+    if (selectedQuizId !== prevSelectedQuizIdRef.current) {
+      prevSelectedQuizIdRef.current = selectedQuizId;
+      if (
+        selectedQuizId &&
+        quizzes.some((q) => q.id === selectedQuizId) &&
+        !filteredQuizzes.some((q) => q.id === selectedQuizId)
+      ) {
+        setLibraryModuleFilter('All');
+      }
+    }
+  }, [selectedQuizId, quizzes, filteredQuizzes]);
+
   const activeQuiz =
     (selectedQuizId ? filteredQuizzes.find((q) => q.id === selectedQuizId) : null) ||
     filteredQuizzes[0] ||
     null;
+  const activeQuizId = activeQuiz?.id || null;
+
+  useEffect(() => {
+    setAnswers({});
+    setLatestResult(null);
+    setConfirmDelete(false);
+    setQuizActionError(null);
+  }, [activeQuizId]);
+
+  const dailyConceptDate = dailyConcept?.date || null;
+  useEffect(() => {
+    setDailySelectedIdx(null);
+    setDailyError(null);
+  }, [dailyConceptDate]);
 
   const effectiveNoteId = notes.some((n) => n.id === sourceNoteId)
     ? sourceNoteId
@@ -122,6 +152,7 @@ export function QuizzesView({
     setAnswers({});
     setLatestResult(null);
     setConfirmDelete(false);
+    setQuizActionError(null);
   };
 
   const handleGenerate = async () => {
@@ -150,6 +181,8 @@ export function QuizzesView({
           questionCount: Math.max(5, questionCount),
         });
       }
+      setLibraryModuleFilter('All');
+      setQuizSection('all');
       setAnswers({});
       setLatestResult(null);
     } catch (err) {
@@ -632,9 +665,19 @@ export function QuizzesView({
               aria-label="Filter quizzes by Learning Path module"
               value={libraryModuleFilter}
               onChange={(e) => {
-                setLibraryModuleFilter(e.target.value);
+                const nextFilter = e.target.value;
+                setLibraryModuleFilter(nextFilter);
                 setAnswers({});
                 setLatestResult(null);
+                setConfirmDelete(false);
+                setQuizActionError(null);
+                const matching =
+                  nextFilter === 'All'
+                    ? quizzes
+                    : quizzes.filter((q) => q.subject === nextFilter);
+                if (matching.length > 0 && (!selectedQuizId || !matching.some((q) => q.id === selectedQuizId))) {
+                  onSelectQuiz(matching[0].id);
+                }
               }}
               className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md text-slate-700"
             >
@@ -761,18 +804,31 @@ export function QuizzesView({
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
+                        disabled={deleting}
                         onClick={async () => {
-                          await onDeleteQuiz(activeQuiz.id);
-                          setConfirmDelete(false);
+                          setDeleting(true);
+                          setQuizActionError(null);
+                          try {
+                            await onDeleteQuiz(activeQuiz.id);
+                            setConfirmDelete(false);
+                          } catch (err) {
+                            setQuizActionError(
+                              err instanceof Error ? err.message : 'Unable to delete quiz.'
+                            );
+                            setConfirmDelete(false);
+                          } finally {
+                            setDeleting(false);
+                          }
                         }}
-                        className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-md"
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-md disabled:opacity-50"
                       >
-                        Confirm Delete
+                        {deleting ? 'Deleting...' : 'Confirm Delete'}
                       </button>
                       <button
                         type="button"
+                        disabled={deleting}
                         onClick={() => setConfirmDelete(false)}
-                        className="px-2 py-1.5 text-xs text-slate-600"
+                        className="px-2 py-1.5 text-xs text-slate-600 disabled:opacity-50"
                       >
                         Cancel
                       </button>
@@ -780,6 +836,15 @@ export function QuizzesView({
                   )}
                 </div>
               </div>
+
+              {quizActionError && (
+                <div
+                  role="alert"
+                  className="px-3.5 py-2.5 text-xs text-red-800 bg-red-50 border border-red-200 rounded-md"
+                >
+                  {quizActionError}
+                </div>
+              )}
 
               {latestResult && (
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-md flex flex-wrap items-center justify-between gap-4">

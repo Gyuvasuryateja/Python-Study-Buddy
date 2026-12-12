@@ -3,15 +3,15 @@ interface FlashcardFaceProps {
 }
 
 export function FlashcardFace({ content }: FlashcardFaceProps) {
-  const parts = content.split(/(```(?:python)?\n[\s\S]*?```)/g).filter(Boolean);
+  const parts = content.split(/(```[a-zA-Z0-9_-]*[ \t]*\r?\n[\s\S]*?```)/g).filter(Boolean);
 
   return (
     <div className="w-full max-w-2xl mx-auto space-y-3 text-left">
       {parts.map((part, idx) => {
         if (part.startsWith('```')) {
           const code = part
-            .replace(/^```(?:python)?\n?/, '')
-            .replace(/\n?```$/, '')
+            .replace(/^```[a-zA-Z0-9_-]*[ \t]*\r?\n?/, '')
+            .replace(/\r?\n?```$/, '')
             .trimEnd();
           return (
             <pre

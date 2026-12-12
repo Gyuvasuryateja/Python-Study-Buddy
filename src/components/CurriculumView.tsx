@@ -252,6 +252,7 @@ export function CurriculumView({
                     onClick={() => {
                       setSelectedModuleId(mod.id);
                       setExpandedTopicKey(null);
+                      setAssessmentFocusTopic('');
                       setAssessmentError(null);
                     }}
                     className={`w-full text-left px-4 py-3.5 transition-colors focus-visible:outline-none ${

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PYTHON_CURRICULUM } from '../data/pythonCurriculum';
 import type { PublicUser, StudyNoteRecord } from '../types/study';
 import { PYTHON_TOPICS } from '../types/study';
@@ -22,6 +22,8 @@ export function FlashcardsView({
   const [onlyUnmastered, setOnlyUnmastered] = useState(false);
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [toggling, setToggling] = useState(false);
+  const [toggleError, setToggleError] = useState<string | null>(null);
 
   const selectedModuleDef = useMemo(
     () => PYTHON_CURRICULUM.find((m) => m.moduleTopic === subjectFilter) || null,
@@ -68,6 +70,31 @@ export function FlashcardsView({
 
   const safeIdx = deck.length > 0 ? Math.min(index, deck.length - 1) : 0;
   const activeCard = deck[safeIdx] || null;
+  const activeCardId = activeCard?.id || null;
+
+  useEffect(() => {
+    setFlipped(false);
+    setToggleError(null);
+  }, [activeCardId]);
+
+  const handleToggle = async () => {
+    if (!activeCard) return;
+    if (!currentUser) {
+      onRequireAuth();
+      return;
+    }
+    setToggling(true);
+    setToggleError(null);
+    try {
+      await onToggleMastered(activeCard.noteId, activeCard.id, !activeCard.mastered);
+    } catch (err) {
+      setToggleError(
+        err instanceof Error ? err.message : 'Unable to update flashcard status.'
+      );
+    } finally {
+      setToggling(false);
+    }
+  };
 
   return (
     <div className="space-y-6 max-w-3xl mx-auto">
@@ -223,22 +250,30 @@ export function FlashcardsView({
 
             <button
               type="button"
-              onClick={() => {
-                if (!currentUser) {
-                  onRequireAuth();
-                  return;
-                }
-                void onToggleMastered(activeCard.noteId, activeCard.id, !activeCard.mastered);
-              }}
-              className={`px-4 py-2 text-xs font-semibold rounded-md border transition-colors ${
+              disabled={toggling}
+              onClick={() => void handleToggle()}
+              className={`px-4 py-2 text-xs font-semibold rounded-md border transition-colors disabled:opacity-50 ${
                 activeCard.mastered
                   ? 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                   : 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
               }`}
             >
-              {activeCard.mastered ? 'Mark Needs Review' : 'Mark Mastered'}
+              {toggling
+                ? 'Saving...'
+                : activeCard.mastered
+                  ? 'Mark Needs Review'
+                  : 'Mark Mastered'}
             </button>
           </div>
+
+          {toggleError && (
+            <div
+              role="alert"
+              className="px-3.5 py-2.5 text-xs text-red-800 bg-red-50 border border-red-200 rounded-md"
+            >
+              {toggleError}
+            </div>
+          )}
         </div>
       )}
     </div>

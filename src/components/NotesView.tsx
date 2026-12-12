@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Bookmark,
   Check,
@@ -127,6 +127,9 @@ export function NotesView({
   const [quizDifficulty, setQuizDifficulty] = useState<QuizDifficulty>('Intermediate');
   const [quizCount, setQuizCount] = useState(5);
   const [quizBusy, setQuizBusy] = useState(false);
+  const [bookmarkBusy, setBookmarkBusy] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [flashcardBusy, setFlashcardBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   // Inline Topic Quiz session state
@@ -157,10 +160,40 @@ export function NotesView({
     (selectedNote && displayedNotes.some((n) => n.id === selectedNote.id)
       ? selectedNote
       : displayedNotes[0]) || null;
+  const activeNoteId = activeNote?.id || null;
 
   const linkedQuiz = activeNote
     ? quizzes.find((q) => q.noteId === activeNote.id) || null
     : null;
+  const linkedQuizId = linkedQuiz?.id || null;
+
+  const prevSelectedNoteIdRef = useRef<string | null>(selectedNote?.id || null);
+  useEffect(() => {
+    const nextId = selectedNote?.id || null;
+    if (nextId !== prevSelectedNoteIdRef.current) {
+      prevSelectedNoteIdRef.current = nextId;
+      if (selectedNote && !displayedNotes.some((n) => n.id === selectedNote.id)) {
+        setTopicFilter('All');
+      }
+    }
+  }, [selectedNote, displayedNotes]);
+
+  useEffect(() => {
+    setCardIndex(0);
+    setCardFlipped(false);
+    setConfirmDelete(false);
+    setEditing(false);
+    setShowSource(false);
+    setTutorError(null);
+    setActionError(null);
+    setInlineAnswers({});
+    setInlineResult(null);
+  }, [activeNoteId]);
+
+  useEffect(() => {
+    setInlineAnswers({});
+    setInlineResult(null);
+  }, [linkedQuizId]);
 
   const handleSelect = (id: string) => {
     onSelectNote(id);
@@ -172,6 +205,55 @@ export function NotesView({
     setActionError(null);
     setInlineAnswers({});
     setInlineResult(null);
+  };
+
+  const handleBookmarkClick = async () => {
+    if (!activeNote) return;
+    if (!currentUser) {
+      onRequireAuth();
+      return;
+    }
+    setBookmarkBusy(true);
+    setActionError(null);
+    try {
+      await onToggleBookmark(activeNote);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update bookmark.');
+    } finally {
+      setBookmarkBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteNote = async () => {
+    if (!activeNote) return;
+    setDeleteBusy(true);
+    setActionError(null);
+    try {
+      await onDeleteNote(activeNote.id);
+      setConfirmDelete(false);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to delete note.');
+      setConfirmDelete(false);
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const handleToggleCardMastered = async (flashcardId: string, mastered: boolean) => {
+    if (!activeNote) return;
+    if (!currentUser) {
+      onRequireAuth();
+      return;
+    }
+    setFlashcardBusy(true);
+    setActionError(null);
+    try {
+      await onToggleFlashcardMastered(activeNote.id, flashcardId, mastered);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update flashcard status.');
+    } finally {
+      setFlashcardBusy(false);
+    }
   };
 
   const handleCopyCode = async (code: string, key = 'primary') => {
@@ -535,14 +617,9 @@ export function NotesView({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        if (!currentUser) {
-                          onRequireAuth();
-                          return;
-                        }
-                        void onToggleBookmark(activeNote);
-                      }}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                      disabled={bookmarkBusy}
+                      onClick={() => void handleBookmarkClick()}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap disabled:opacity-50 ${
                         activeNote.bookmarked
                           ? 'bg-sky-50 text-sky-800 border-sky-200'
                           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -575,18 +652,17 @@ export function NotesView({
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={async () => {
-                            await onDeleteNote(activeNote.id);
-                            setConfirmDelete(false);
-                          }}
-                          className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md"
+                          disabled={deleteBusy}
+                          onClick={() => void handleConfirmDeleteNote()}
+                          className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md disabled:opacity-50"
                         >
-                          Confirm Delete
+                          {deleteBusy ? 'Deleting...' : 'Confirm Delete'}
                         </button>
                         <button
                           type="button"
+                          disabled={deleteBusy}
                           onClick={() => setConfirmDelete(false)}
-                          className="px-2.5 py-1.5 text-xs text-slate-600 hover:text-slate-900"
+                          className="px-2.5 py-1.5 text-xs text-slate-600 hover:text-slate-900 disabled:opacity-50"
                         >
                           Cancel
                         </button>
@@ -1371,24 +1447,24 @@ export function NotesView({
 
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    if (!currentUser) {
-                                      onRequireAuth();
-                                      return;
-                                    }
-                                    void onToggleFlashcardMastered(
-                                      activeNote.id,
+                                  disabled={flashcardBusy}
+                                  onClick={() =>
+                                    void handleToggleCardMastered(
                                       currentCard.id,
                                       !currentCard.mastered
-                                    );
-                                  }}
-                                  className={`px-4 py-2 text-xs font-semibold rounded-md border transition-colors ${
+                                    )
+                                  }
+                                  className={`px-4 py-2 text-xs font-semibold rounded-md border transition-colors disabled:opacity-50 ${
                                     currentCard.mastered
                                       ? 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                                       : 'bg-emerald-700 text-white border-emerald-700 hover:bg-emerald-800'
                                   }`}
                                 >
-                                  {currentCard.mastered ? 'Mark Needs Review' : 'Mark Mastered'}
+                                  {flashcardBusy
+                                    ? 'Saving...'
+                                    : currentCard.mastered
+                                      ? 'Mark Needs Review'
+                                      : 'Mark Mastered'}
                                 </button>
                               </div>
                             </>
