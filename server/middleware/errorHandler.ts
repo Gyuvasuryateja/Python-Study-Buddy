@@ -1,0 +1,101 @@
+import type { NextFunction, Request, Response } from 'express';
+import { ZodError } from 'zod';
+
+export class AppError extends Error {
+  statusCode: number;
+  code: string;
+  details?: Record<string, string[]>;
+
+  constructor(
+    statusCode: number,
+    message: string,
+    code = 'APP_ERROR',
+    details?: Record<string, string[]>
+  ) {
+    super(message);
+    this.statusCode = statusCode;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export function notFoundHandler(req: Request, _res: Response, next: NextFunction): void {
+  next(new AppError(404, `Route not found: ${req.method} ${req.originalUrl}`, 'NOT_FOUND'));
+}
+
+export function errorHandler(
+  err: unknown,
+  _req: Request,
+  res: Response,
+  _next: NextFunction
+): void {
+  if (err instanceof AppError) {
+    res.status(err.statusCode).json({
+      error: {
+        code: err.code,
+        message: err.message,
+        ...(err.details ? { details: err.details } : {}),
+      },
+    });
+    return;
+  }
+
+  if (err instanceof ZodError) {
+    const fieldErrors: Record<string, string[]> = {};
+    for (const issue of err.issues) {
+      const key = issue.path.join('.') || 'body';
+      if (!fieldErrors[key]) {
+        fieldErrors[key] = [];
+      }
+      fieldErrors[key].push(issue.message);
+    }
+    res.status(400).json({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Invalid request payload.',
+        details: fieldErrors,
+      },
+    });
+    return;
+  }
+
+  if (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code?: number }).code === 11000
+  ) {
+    res.status(409).json({
+      error: {
+        code: 'DUPLICATE_RECORD',
+        message: 'A record with that unique value already exists.',
+      },
+    });
+    return;
+  }
+
+  if (err instanceof Error && err.name === 'ValidationError') {
+    res.status(400).json({
+      error: {
+        code: 'SCHEMA_VALIDATION_ERROR',
+        message: err.message,
+      },
+    });
+    return;
+  }
+
+  const message =
+    process.env.NODE_ENV === 'production'
+      ? 'An unexpected internal server error occurred.'
+      : err instanceof Error
+        ? err.message
+        : 'Unknown server error';
+
+  console.error('[server error]', err);
+  res.status(500).json({
+    error: {
+      code: 'INTERNAL_ERROR',
+      message,
+    },
+  });
+}

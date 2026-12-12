@@ -1,0 +1,6 @@
+{
+  "name": "Trackline",
+  "description": "Engineering issue triage, release milestone tracking, and SLA operations workspace built on the MERN stack (MongoDB, Express.js, React, Node.js).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
