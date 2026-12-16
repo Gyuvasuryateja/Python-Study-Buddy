@@ -1,4 +1,4 @@
-import type { TopicDeepDive } from './types';
+import type { TopicDeepDive } from './types.ts';
 
 type RawGuideSpec = [
   moduleTopic: string,
