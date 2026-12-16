@@ -148,13 +148,35 @@ export function NotesView({
   );
 
   const displayedNotes = useMemo(() => {
-    if (topicFilter === 'All') return notes;
-    const needle = topicFilter.toLowerCase();
-    return notes.filter(
-      (n) =>
-        n.curriculumTopic.toLowerCase() === needle || n.title.toLowerCase().includes(needle)
-    );
-  }, [notes, topicFilter]);
+    const query = search.trim().toLowerCase();
+    const topicNeedle = topicFilter === 'All' ? '' : topicFilter.toLowerCase();
+
+    return notes.filter((n) => {
+      if (subjectFilter !== 'All' && n.subject !== subjectFilter) {
+        return false;
+      }
+      if (bookmarkedOnly && !n.bookmarked) {
+        return false;
+      }
+      if (
+        topicNeedle &&
+        n.curriculumTopic.toLowerCase() !== topicNeedle &&
+        !n.title.toLowerCase().includes(topicNeedle)
+      ) {
+        return false;
+      }
+      if (query) {
+        const matchesQuery =
+          n.title.toLowerCase().includes(query) ||
+          n.curriculumTopic.toLowerCase().includes(query) ||
+          n.summary.toLowerCase().includes(query) ||
+          n.rawContent.toLowerCase().includes(query) ||
+          n.codeExample.toLowerCase().includes(query);
+        if (!matchesQuery) return false;
+      }
+      return true;
+    });
+  }, [notes, search, subjectFilter, bookmarkedOnly, topicFilter]);
 
   const activeNote =
     (selectedNote && displayedNotes.some((n) => n.id === selectedNote.id)

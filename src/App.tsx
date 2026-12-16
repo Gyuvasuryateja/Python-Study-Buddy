@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from './api/client';
 import { AuthModal } from './components/AuthModal';
 import { CurriculumView, type ModuleAssessmentRequest } from './components/CurriculumView';
@@ -51,24 +51,46 @@ export default function App() {
   const [pendingAssessment, setPendingAssessment] = useState<ModuleAssessmentRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const hasLoadedOnceRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const noticeTimerRef = useRef<number | null>(null);
+
   const showNotice = useCallback((message: string) => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
     setNotice(message);
-    window.setTimeout(() => {
+    noticeTimerRef.current = window.setTimeout(() => {
       setNotice((prev) => (prev === message ? null : prev));
+      noticeTimerRef.current = null;
     }, 3500);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
   const loadWorkspaceData = useCallback(async () => {
-    setLoading(true);
+    const seq = ++requestSeqRef.current;
+    if (!hasLoadedOnceRef.current) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [notesRes, quizzesRes, summaryRes, dailyRes] = await Promise.all([
-        api.listNotes({ search, subject: subjectFilter, bookmarked: bookmarkedOnly }),
+        api.listNotes(),
         api.listQuizzes(),
         api.getAnalyticsSummary(),
         api.getConceptOfTheDay(authToken),
       ]);
 
+      if (seq !== requestSeqRef.current) return;
+
+      hasLoadedOnceRef.current = true;
       setNotes(notesRes.notes);
       setQuizzes(quizzesRes.quizzes);
       setSummary(summaryRes.summary);
@@ -78,19 +100,19 @@ export default function App() {
         return notesRes.notes[0]?.id || null;
       });
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
       setError(
         err instanceof Error ? err.message : 'Unable to load Python Study Buddy data.'
       );
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [search, subjectFilter, bookmarkedOnly, authToken]);
+  }, [authToken]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadWorkspaceData();
-    }, 120);
-    return () => window.clearTimeout(timer);
+    void loadWorkspaceData();
   }, [loadWorkspaceData]);
 
   const selectedNote = selectedNoteId
@@ -355,21 +377,6 @@ export default function App() {
         />
 
         <main className="flex-1 px-6 py-7 max-w-[1280px] w-full mx-auto">
-          {notice && (
-            <div
-              role="status"
-              className="mb-5 px-4 py-2.5 text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded-md flex items-center justify-between"
-            >
-              <span>{notice}</span>
-              <button
-                type="button"
-                onClick={() => setNotice(null)}
-                className="text-slate-500 hover:text-slate-900"
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
 
           {activeView === 'curriculum' && (
             <CurriculumView
@@ -487,6 +494,11 @@ export default function App() {
           } else if (pendingAssessment) {
             const req = pendingAssessment;
             setPendingAssessment(null);
+            showNotice(
+              req.focusTopic
+                ? `Generating topic quiz for ${req.focusTopic}...`
+                : `Generating assessment for ${req.moduleTitle}...`
+            );
             void handleGenerateModuleAssessment(req, token).catch((err) => {
               showNotice(
                 err instanceof Error ? err.message : 'Unable to generate module assessment.'
@@ -497,6 +509,23 @@ export default function App() {
         onLogin={(input) => api.login(input)}
         onRegister={(input) => api.register(input)}
       />
+
+      {notice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-40 max-w-md px-4 py-2.5 text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded-md shadow-md flex items-center gap-4"
+        >
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="text-slate-500 hover:text-slate-900 shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
     </div>
   );
 }

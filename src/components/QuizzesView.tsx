@@ -200,17 +200,17 @@ export function QuizzesView({
     }
     const orderedAnswers = activeQuiz.questions.map((_, idx) => answers[idx] ?? -1);
     if (orderedAnswers.some((a) => a < 0)) {
-      setGenError('Please answer every question before submitting.');
+      setQuizActionError('Please answer every question before submitting.');
       return;
     }
 
     setSubmitting(true);
-    setGenError(null);
+    setQuizActionError(null);
     try {
       const res = await onSubmitAttempt(activeQuiz.id, orderedAnswers);
       setLatestResult(res.attempt);
     } catch (err) {
-      setGenError(err instanceof Error ? err.message : 'Unable to grade quiz attempt.');
+      setQuizActionError(err instanceof Error ? err.message : 'Unable to grade quiz attempt.');
     } finally {
       setSubmitting(false);
     }
